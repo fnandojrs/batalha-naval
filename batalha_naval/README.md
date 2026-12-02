@@ -1,4 +1,4 @@
-# Batalha Naval A3 — V6 (Python + Pygame)
+# Batalha Naval A3 — V7 (Python + Pygame)
 
 Projeto acadêmico de Batalha Naval, **2 jogadores no mesmo computador**. Interface criada a partir da arte do monitor e dos quatro personagens fornecidos pela turma. O motor (`game.py`) continua independente da interface (`main.py`).
 
@@ -9,17 +9,19 @@ py -m pip install -r requirements.txt
 py main.py
 ```
 
-Ou abra `iniciar.bat` após instalar o Pygame. Para sair, ESC.
+Ou abra `iniciar.bat` após instalar o Pygame. Para sair, ESC (pede confirmação).
 
 ## Fluxo da partida
 
 1. **Menu principal:** JOGAR (Enter) ou SAIR (Esc).
 2. **Nomes:** cada jogador digita seu nome (Tab ou clique troca de campo; vazio = "Jogador 1/2").
-3. Cada jogador escolhe um dos quatro personagens (não é permitido repetir); a tela de troca protege a escolha.
+3. Jogador 1 e Jogador 2 escolhem seus personagens em seguida, sem tela de troca (não é permitido repetir).
 4. Cada jogador posiciona **cinco navios** no tabuleiro 10×10. Clique para posicionar; **R** gira; **A** distribui automaticamente; **Backspace** desfaz o último navio; **Enter** confirma. Deve existir pelo menos **uma célula vazia entre embarcações em todas as direções, inclusive na diagonal** (a prévia fica vermelha se o navio encostar em outro).
 5. Na batalha, clique no mar do adversário para disparar. **Ao acertar uma embarcação, o jogador tem direito a uma nova jogada** (Enter continua). Ao errar (água), Enter passa a vez com tela de privacidade.
 6. Efeitos: respingo na água, explosão no acerto e explosão maior no afundamento, com aviso grande na grade. Navio afundado fica marcado com **X**. Quando uma embarcação é atingida, o retrato mostra a **reação (rosto bravo)** do jogador que levou o tiro, usando `assets/personagens/personagemN_atingido/001.png`; na derrota, o perdedor também aparece com essa reação.
-7. Vence quem afundar todos os navios adversários. No fim: **R** revanche (mesmos nomes e personagens) ou **M** volta ao menu principal.
+7. Vence quem afundar todos os navios adversários, com **animação de vitória** (fogos, confete e retrato do campeão). No fim: **R** revanche (mesmos nomes e personagens) ou **M** volta ao menu principal.
+8. **Pausa:** tecla **P** ou botão PAUSA durante o posicionamento e a batalha. Opções: Continuar, **Desistir** (o adversário vence, com confirmação) e Sair do jogo.
+9. **Sair:** **ESC**, o botão SAIR do menu ou o **X** da janela pedem confirmação antes de fechar (S = sim, N/ESC = não).
 
 ## Estrutura dos arquivos de arte
 
@@ -41,11 +43,10 @@ assets/
     personagem4_atingido/
     personagem4_derrota/
   navios/
-    porta_avioes.png
-    encouracado.png
-    cruzador.png
-    submarino.png
-    patrulha.png
+    encouracado.png               # 5 casas
+    cruzador.png                  # 4 casas
+    contratorpedeiro.png          # 3 casas (usado nos dois contratorpedeiros)
+    submarino.png                 # 2 casas
   efeitos/
     agua/                         # 001.png, 002.png...
     acertou/
@@ -55,7 +56,7 @@ assets/
 ### Orientações para a turma de design
 
 - **Retratos:** JPG ou PNG funcionam; por padrão foram incorporados os quatro JPG já enviados.
-- **Navios:** PNG transparente em `assets/navios/`. Desde a V6 cada navio é desenhado **inteiro, atravessando suas 2–5 casas** (girado 90° na vertical). Artes da turma: Muito Grande = porta-aviões (5), Grande = encouraçado (4), Médio = cruzador e submarino (3), Pequeno = patrulha (2). No posicionamento aparece uma prévia transparente; no mar do adversário o navio só é revelado depois de afundado.
+- **Navios:** PNG transparente em `assets/navios/`. Desde a V6 cada navio é desenhado **inteiro, atravessando suas 2–5 casas** (girado 90° na vertical). Frota: Encouraçado (5 casas, barco Muito Grande), Cruzador (4, Grande), dois Contratorpedeiros (3, Médio) e Submarino (2, Pequeno). No posicionamento aparece uma prévia transparente; no mar do adversário o navio só é revelado depois de afundado.
 - **Animações:** coloquem quadros PNG em ordem crescente (`001.png`, `002.png`, ...). A duração padrão de cada quadro é 95 ms nos tiros e 160 ms nas reações; é ajustável no código.
 - Se uma arte estiver ausente, o jogo continua usando efeitos de fallback.
 - O retrato de reação do atingido aparece **no quadrado preto** durante o resultado do ataque. Sem quadros de reação específicos, aparece o retrato normal.

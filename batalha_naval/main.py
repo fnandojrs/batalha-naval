@@ -1,4 +1,4 @@
-"""Batalha Naval A3 V6 — menu, nomes dos jogadores, jogada extra ao acertar e revanche."""
+"""Batalha Naval A3 V7 — menu, nomes, pausa/desistir, confirmação de saída e animação de vitória."""
 import math
 import random
 import sys
@@ -20,7 +20,7 @@ janela_inicial = (max(320, int(BASE_W * escala_inicial)),
                   max(240, int(BASE_H * escala_inicial)))
 JANELA = pygame.display.set_mode(janela_inicial, pygame.RESIZABLE)
 TELA = pygame.Surface((BASE_W, BASE_H)).convert()
-pygame.display.set_caption('Batalha Naval A3 - V6')
+pygame.display.set_caption('Batalha Naval A3 - V7')
 RELOGIO = pygame.time.Clock()
 FONT = pygame.font.SysFont('arial', 16, bold=True)
 SMALL = pygame.font.SysFont('arial', 13)
@@ -49,14 +49,21 @@ CAMPOS_NOME = [pygame.Rect(CX - 170, 150, 340, 36), pygame.Rect(CX - 170, 230, 3
 BTN_CONFIRMAR_NOMES = pygame.Rect(CX - 110, 300, 220, 38)
 BTN_REVANCHE = pygame.Rect(CX - 205, 292, 195, 32)
 BTN_MENU = pygame.Rect(CX + 10, 292, 195, 32)
+BTN_PAUSA = pygame.Rect(588, 410, 72, 23)
+FASES_PAUSAVEIS = ('posicionar', 'jogar', 'resultado')
 
 background = imagem('interface/fundo_principal.jpg', (800, 600))
+# Versão do fundo sem o quadrado do comandante, usada nas telas iniciais.
+background_inicio = None
+if background:
+    background_inicio = background.copy()
+    background_inicio.fill((255, 255, 255), pygame.Rect(0, 460, 172, 140))
 portraits = [imagem_preencher(f'personagens/personagem{i}.jpg', PORTRAIT.size) for i in range(1, 5)]
 portraits_large = [imagem_preencher(f'personagens/personagem{i}.jpg', (126, 132)) for i in range(1, 5)]
+portraits_win = [imagem_preencher(f'personagens/personagem{i}.jpg', (110, 110)) for i in range(1, 5)]
 ship_file = {
-    'Porta-avioes': 'porta_avioes.png', 'Encouracado': 'encouracado.png',
-    'Cruzador': 'cruzador.png', 'Submarino': 'submarino.png',
-    'Patrulha': 'patrulha.png'
+    'Encouraçado': 'encouracado.png', 'Cruzador': 'cruzador.png',
+    'Contratorpedeiro': 'contratorpedeiro.png', 'Submarino': 'submarino.png'
 }
 def _load_original(path):
     arquivo = ASSET_ROOT / path
@@ -123,6 +130,9 @@ vertical = False
 winner = None
 notice = 'Bem-vindo! Pressione ENTER ou clique em JOGAR.'
 last_shot = None  # (x, y, timestamp, result, defender)
+dialog = None  # None | 'sair' | 'pausa' | 'desistir'
+surrendered = None  # jogador que desistiu
+victory_time = 0
 
 
 def player_name(i):
@@ -193,12 +203,14 @@ def draw_avatar(now):
 
 
 def draw_background(now):
+    inicio = phase in ('menu', 'nomes', 'selecionar')
     if background:
-        TELA.blit(background, (0, 0))
+        TELA.blit(background_inicio if inicio else background, (0, 0))
     else:
         TELA.fill((36, 45, 63))
         pygame.draw.rect(TELA, (236, 242, 245), SCREEN)
-    draw_avatar(now)
+    if not inicio:
+        draw_avatar(now)
 
 
 def screen_heading(title, subtitle=''):
@@ -433,7 +445,7 @@ def draw_game(now):
             lines.extend([(notice, YELLOW),
                           ('Voce joga de novo!' if again else 'Fim da sua vez.', WHITE),
                           ('ENTER: atirar de novo' if again else 'ENTER: passar a vez', GREEN)])
-        draw_sidebar(lines, 'Vermelho: acerto    X: afundado', 'Circulo branco: agua    ESC: sair')
+        draw_sidebar(lines, 'Vermelho: acerto    X: afundado', 'Circulo branco: agua    P: pausa')
         if last_shot and phase in ('resultado', 'fim') and last_shot[4] == 1 - active:
             x, y, start, result, _ = last_shot
             elapsed = now - start
@@ -446,13 +458,84 @@ def draw_game(now):
             if phase == 'resultado':
                 draw_result_banner(result, elapsed)
         if phase == 'fim':
-            box = pygame.Rect(129, 171, 491, 170)
-            panel(box, (7, 35, 57), 249, 11)
-            draw_center(f'{player_name(winner).upper()} VENCEU!', 192, YELLOW, BIG, box.centerx)
-            draw_center('Todos os navios adversarios foram afundados.', 238, WHITE, SMALL, box.centerx)
-            draw_center(f'Disparos: {len(boards[1 - winner].tiros)}', 260, CYAN, SMALL, box.centerx)
-            button('R: REVANCHE', BTN_REVANCHE)
-            button('M: MENU PRINCIPAL', BTN_MENU)
+            draw_victory(now)
+
+
+CORES_FESTA = [(255, 215, 109), (247, 88, 77), (104, 229, 165), (114, 217, 245),
+               (255, 140, 220), (255, 255, 255)]
+
+
+def draw_fireworks(now, elapsed):
+    """Fogos de artifício: uma explosão nova a cada 450 ms em pontos sorteados da tela."""
+    fx = pygame.Surface(SCREEN.size, pygame.SRCALPHA)
+    dur = 1300
+    primeiro = max(0, (elapsed - dur) // 450)
+    for n in range(primeiro, elapsed // 450 + 1):
+        t = (elapsed - n * 450) / dur
+        if not 0 <= t < 1:
+            continue
+        rnd = random.Random(n * 7919)
+        cx, cy = rnd.randint(40, SCREEN.w - 40), rnd.randint(30, SCREEN.h // 2)
+        cor = rnd.choice(CORES_FESTA)
+        raio = rnd.randint(45, 75)
+        queda = 25 * t * t  # gravidade
+        for i in range(22):
+            ang = i * 2 * math.pi / 22
+            d = raio * (1 - (1 - t) ** 3)
+            px, py = cx + math.cos(ang) * d, cy + math.sin(ang) * d + queda
+            pygame.draw.circle(fx, (*cor, int(255 * (1 - t))), (int(px), int(py)), max(1, int(3.5 * (1 - t)) + 1))
+    TELA.blit(fx, SCREEN.topleft)
+
+
+def draw_confetti(elapsed):
+    rnd = random.Random(42)
+    for i in range(55):
+        x0 = rnd.randint(0, SCREEN.w)
+        vel = rnd.uniform(40, 95)
+        fase = rnd.uniform(0, 6.28)
+        cor = rnd.choice(CORES_FESTA)
+        y = (rnd.uniform(-SCREEN.h, 0) + elapsed / 1000 * vel) % (SCREEN.h + 20) - 10
+        x = x0 + 12 * math.sin(elapsed / 400 + fase)
+        w = 3 + 3 * abs(math.sin(elapsed / 200 + fase))  # "gira" enquanto cai
+        pygame.draw.rect(TELA, cor, (SCREEN.x + x, SCREEN.y + y, w, 7))
+
+
+def draw_victory(now):
+    elapsed = max(0, now - victory_time)
+    dim = pygame.Surface(SCREEN.size, pygame.SRCALPHA)
+    dim.fill((5, 20, 40, min(150, elapsed // 4)))
+    TELA.blit(dim, SCREEN.topleft)
+    draw_fireworks(now, elapsed)
+    # Painel entra de cima com leve "quique".
+    t = min(1, elapsed / 600)
+    entrada = int((1 - t) ** 2 * -220 + math.sin(t * math.pi) * 10)
+    box = pygame.Rect(110, 140 + entrada, 530, 205)
+    panel(box, (7, 35, 57), 250, 12)
+    pygame.draw.rect(TELA, YELLOW, box, 2, border_radius=12)
+    # Retrato do vencedor com moldura dourada pulsando.
+    foto = pygame.Rect(box.x + 18, box.y + 18, 110, 110)
+    art = portraits_win[selected[winner] - 1] if selected[winner] else None
+    if art:
+        TELA.blit(art, foto.topleft)
+    brilho = int(3 + 2 * math.sin(now / 150))
+    pygame.draw.rect(TELA, YELLOW, foto.inflate(brilho * 2, brilho * 2), 3, border_radius=4)
+    draw_center('CAMPEAO', foto.bottom + 6, YELLOW, TINY, foto.centerx)
+    cx = (foto.right + box.right) // 2
+    # Título pulsando.
+    escala = 1 + 0.08 * math.sin(now / 180)
+    titulo = BIG.render(f'{player_name(winner).upper()} VENCEU!', True, YELLOW)
+    titulo = pygame.transform.smoothscale(
+        titulo, (int(titulo.get_width() * escala), int(titulo.get_height() * escala)))
+    TELA.blit(titulo, titulo.get_rect(center=(cx, box.y + 40)))
+    if surrendered is not None:
+        draw_center(f'{player_name(surrendered)} desistiu da partida.', box.y + 72, WHITE, SMALL, cx)
+    else:
+        draw_center('Todos os navios adversarios foram afundados.', box.y + 72, WHITE, SMALL, cx)
+    draw_center(f'Disparos: {len(boards[1 - winner].tiros)}', box.y + 94, CYAN, SMALL, cx)
+    if t >= 1:
+        button('R: REVANCHE', BTN_REVANCHE)
+        button('M: MENU PRINCIPAL', BTN_MENU)
+    draw_confetti(elapsed)
 
 
 def random_place():
@@ -496,9 +579,10 @@ def confirm_positions():
 def new_match():
     """Revanche: mantém nomes e personagens, zera os tabuleiros."""
     global boards, active, phase, next_phase, ship_index, vertical, winner, notice, last_shot
+    global surrendered, dialog
     boards = [Tabuleiro(), Tabuleiro()]
     active, phase, next_phase, ship_index = 0, 'transicao', 'posicionar', 0
-    vertical, winner, last_shot = False, None, None
+    vertical, winner, last_shot, surrendered, dialog = False, None, None, None, None
     notice = 'Revanche! Posicionem as frotas novamente.'
 
 
@@ -535,12 +619,12 @@ def after_result():
 
 def click(pos):
     global active, phase, next_phase, ship_index, notice, last_shot, winner, name_field
+    global victory_time
     if phase == 'menu':
         if BTN_JOGAR.collidepoint(pos):
             start_names()
         elif BTN_SAIR.collidepoint(pos):
-            pygame.quit()
-            sys.exit(0)
+            open_dialog('sair')
         return
     if phase == 'nomes':
         for i, r in enumerate(CAMPOS_NOME):
@@ -548,6 +632,9 @@ def click(pos):
                 name_field = i
         if BTN_CONFIRMAR_NOMES.collidepoint(pos):
             confirm_names()
+        return
+    if phase in FASES_PAUSAVEIS and BTN_PAUSA.collidepoint(pos):
+        open_dialog('pausa')
         return
     if phase == 'fim':
         if BTN_REVANCHE.collidepoint(pos):
@@ -563,7 +650,7 @@ def click(pos):
                     return
                 selected[active] = i + 1
                 if active == 0:
-                    active, phase, next_phase = 1, 'transicao', 'selecionar'
+                    active = 1  # segue direto para o Jogador 2, sem tela de troca
                     notice = f'{player_name(1)}: escolha seu comandante.'
                 else:
                     active, phase, next_phase = 0, 'transicao', 'posicionar'
@@ -590,7 +677,7 @@ def click(pos):
             last_shot = (GX + cell[1]*CELL + CELL//2,
                          GY + cell[0]*CELL + CELL//2, now, result, 1-active)
             if enemy.perdeu:
-                winner, phase = active, 'fim'
+                winner, phase, victory_time = active, 'fim', now
                 notice = f'{player_name(active)} venceu! R: revanche | M: menu'
             else:
                 if result == 'afundou':
@@ -598,6 +685,85 @@ def click(pos):
                 else:
                     notice = {'agua': 'TIRO NA AGUA!', 'acertou': 'ACERTOU UM NAVIO!'}[result]
                 phase = 'resultado'
+
+
+def quit_game():
+    pygame.quit()
+    sys.exit(0)
+
+
+def open_dialog(nome):
+    global dialog
+    dialog = nome
+
+
+def give_up():
+    """O jogador da vez desiste: o adversário vence imediatamente."""
+    global surrendered, winner, active, phase, last_shot, notice, dialog, victory_time
+    surrendered = active
+    winner = active = 1 - active
+    phase, last_shot, dialog = 'fim', None, None
+    victory_time = pygame.time.get_ticks()
+    notice = f'{player_name(surrendered)} desistiu. {player_name(winner)} venceu!'
+
+
+def dialog_box():
+    return pygame.Rect(CX - 175, 85, 350, 250) if dialog == 'pausa' else pygame.Rect(CX - 195, 120, 390, 170)
+
+
+def dialog_buttons():
+    """(rótulo, retângulo, ação) dos botões do diálogo aberto."""
+    box = dialog_box()
+    if dialog == 'pausa':
+        itens = [('CONTINUAR (P)', lambda: open_dialog(None)),
+                 ('DESISTIR (D)', lambda: open_dialog('desistir')),
+                 ('SAIR DO JOGO (S)', lambda: open_dialog('sair'))]
+        return [(rot, pygame.Rect(box.centerx - 120, box.y + 70 + i * 52, 240, 40), acao)
+                for i, (rot, acao) in enumerate(itens)]
+    sim = quit_game if dialog == 'sair' else give_up
+    nao = (lambda: open_dialog('pausa')) if dialog == 'desistir' else (lambda: open_dialog(None))
+    return [('SIM (S)', pygame.Rect(box.centerx - 150, box.bottom - 56, 135, 38), sim),
+            ('NAO (N)', pygame.Rect(box.centerx + 15, box.bottom - 56, 135, 38), nao)]
+
+
+def draw_dialog():
+    escuro = pygame.Surface((BASE_W, BASE_H), pygame.SRCALPHA)
+    escuro.fill((0, 0, 0, 150))
+    TELA.blit(escuro, (0, 0))
+    box = dialog_box()
+    panel(box, (8, 32, 55), 252, 12)
+    pygame.draw.rect(TELA, CYAN, box, 2, border_radius=12)
+    if dialog == 'pausa':
+        draw_center('JOGO PAUSADO', box.y + 22, YELLOW, BIG, box.centerx)
+    elif dialog == 'sair':
+        draw_center('SAIR DO JOGO?', box.y + 20, YELLOW, BIG, box.centerx)
+        draw_center('O progresso da partida sera perdido.', box.y + 66, WHITE, SMALL, box.centerx)
+    else:
+        draw_center('DESISTIR DA PARTIDA?', box.y + 20, YELLOW, BIG, box.centerx)
+        draw_center(f'{player_name(active)} desiste e {player_name(1 - active)} vence.',
+                    box.y + 66, WHITE, SMALL, box.centerx)
+    for rot, r, _ in dialog_buttons():
+        button(rot, r)
+
+
+def on_dialog_event(event):
+    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+        pos = to_logical(event.pos)
+        for _, r, acao in dialog_buttons():
+            if pos is not None and r.collidepoint(pos):
+                acao()
+                return
+    elif event.type == pygame.KEYDOWN:
+        k = event.key
+        if dialog == 'pausa':
+            atalhos = {pygame.K_p: 0, pygame.K_ESCAPE: 0, pygame.K_d: 1, pygame.K_s: 2}
+            if k in atalhos:
+                dialog_buttons()[atalhos[k]][2]()
+        else:
+            if k in (pygame.K_s, pygame.K_RETURN, pygame.K_KP_ENTER):
+                dialog_buttons()[0][2]()
+            elif k in (pygame.K_n, pygame.K_ESCAPE):
+                dialog_buttons()[1][2]()
 
 
 def on_names_key(event):
@@ -619,14 +785,23 @@ def on_event(event):
         global JANELA
         JANELA = pygame.display.set_mode((max(320, event.w), max(240, event.h)), pygame.RESIZABLE)
         return
+    if event.type == pygame.QUIT:
+        open_dialog('sair')  # X da janela também pede confirmação
+        return
+    if dialog:
+        on_dialog_event(event)
+        return
     if event.type == pygame.TEXTINPUT and phase == 'nomes':
         txt = ''.join(ch for ch in event.text if ch.isprintable())
         names[name_field] = (names[name_field] + txt)[:MAX_NOME]
         return
     if event.type == pygame.KEYDOWN:
         if event.key == pygame.K_ESCAPE:
-            pygame.quit()
-            sys.exit(0)
+            open_dialog('sair')
+            return
+        if event.key == pygame.K_p and phase in FASES_PAUSAVEIS:
+            open_dialog('pausa')
+            return
         enter = event.key in (pygame.K_RETURN, pygame.K_KP_ENTER)
         if phase == 'nomes':
             on_names_key(event)
@@ -672,7 +847,11 @@ def draw(now):
         draw_game(now)
     # Avisos discretos dentro da moldura inferior do monitor.
     panel(pygame.Rect(208, 408, 455, 27), (16, 31, 49), 252, 2)
-    draw_text(notice[:70], 219, 414, YELLOW, TINY)
+    draw_text(notice[:60], 219, 414, YELLOW, TINY)
+    if phase in FASES_PAUSAVEIS:
+        button('PAUSA (P)', BTN_PAUSA)
+    if dialog:
+        draw_dialog()
     JANELA.fill((8, 15, 27))
     dest = viewport()
     JANELA.blit(pygame.transform.smoothscale(TELA, dest.size), dest.topleft)
@@ -683,9 +862,6 @@ def main():
     pygame.key.start_text_input()
     while True:
         for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                pygame.quit()
-                return
             on_event(event)
         draw(pygame.time.get_ticks())
         RELOGIO.tick(60)

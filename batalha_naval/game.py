@@ -2,7 +2,8 @@
 from dataclasses import dataclass, field
 
 TAMANHO = 10
-FROTA = [("Porta-avioes", 5), ("Encouracado", 4), ("Cruzador", 3), ("Submarino", 3), ("Patrulha", 2)]
+FROTA = [("Encouraçado", 5), ("Cruzador", 4), ("Contratorpedeiro", 3), ("Contratorpedeiro", 3),
+         ("Submarino", 2)]
 
 @dataclass
 class Navio:
